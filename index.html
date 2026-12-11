@@ -445,7 +445,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
         <div style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="sb-name">—</div>
         <div style="font-size:10px;color:var(--txt2);" id="sb-role">—</div>
       </div>
-      <div id="supa-status" title="Vérification..." style="width:8px;height:8px;border-radius:50%;background:#d97706;flex-shrink:0;margin-left:6px"></div>
+      <div id="supa-status" title="Vérification..." onclick="syncFromCloud(true)" style="width:8px;height:8px;border-radius:50%;background:#d97706;flex-shrink:0;margin-left:6px;cursor:pointer"></div><button class="bs" onclick="syncFromCloud(true)" style="margin-left:8px;padding:4px 9px;font-size:11px;flex-shrink:0">⟳ Synchroniser</button>
     </div>
   </div>
   <div class="main">
@@ -844,6 +844,7 @@ async function doLogin(){
     }
     applySidebarPerms();
     draw(PAGE,'');
+    syncFromCloud(false);
   }catch(e){
     showLoginOverlay('Erreur inattendue : '+(e.message||e));
   }
@@ -878,7 +879,8 @@ function hideLoader(){
 function showSupaStatus(ok){
   var el=document.getElementById('supa-status');
   if(!el)return;
-  el.title=ok?'Connecté à Supabase':'Hors ligne — données locales uniquement';
+  el.title=ok?'Connecté — clique pour synchroniser entre appareils':'Hors ligne — données locales uniquement';
+  el.style.cursor='pointer';el.onclick=function(){syncFromCloud(true);};
   el.style.background=ok?'#16a34a':'#d97706';
 }
 function syncMatStatut(){
@@ -1653,6 +1655,25 @@ async function supaDelete(table,id){
   }catch(e){}
 }
 
+var SYNCING=false;
+/* Recharge les données partagées (Supabase) — appelé après connexion et via le bouton de synchronisation */
+async function syncFromCloud(manual){
+  if(!SUPA_OK||SYNCING)return;
+  SYNCING=true;
+  var dot=document.getElementById('supa-status');if(dot)dot.style.opacity='.4';
+  try{
+    var ses=await supa.auth.getSession();
+    if(!ses.data||!ses.data.session){if(manual)toast('Connecte-toi pour synchroniser','warning');return;}
+    var ok=await loadFromSupa();
+    if(ok){
+      USERS=D.users||USERS;
+      saveLocal();syncMatStatut();showSupaStatus(true);
+      draw(PAGE,'');
+      if(manual)toast('Synchronisé : '+D.clients.length+' clients, '+D.materiels.length+' matériels, '+((D.interventions||[]).length+(D.historique||[]).length)+' interventions','success',4000);
+    }else{showSupaStatus(false);if(manual)toast('Synchronisation impossible','warning');}
+  }catch(e){console.warn('syncFromCloud',e);if(manual)toast('Synchronisation impossible','warning');}
+  finally{SYNCING=false;if(dot)dot.style.opacity='';}
+}
 async function loadFromSupa(){
   if(!SUPA_OK)return false;
   try{
@@ -3053,6 +3074,7 @@ if(SUPA_OK){
       }
       applySidebarPerms();
       draw(PAGE,'');
+      syncFromCloud(false);
     } else {
       showLoginOverlay();
     }
