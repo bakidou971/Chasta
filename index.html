@@ -927,7 +927,7 @@ function mergeById(remote,local){
     if(map[l.id]===undefined){map[l.id]=l;return;}
     var r=map[l.id];
     /* champ vide côté serveur (ex. colonne zone absente) : on garde la valeur locale */
-    ['zone'].forEach(function(f){if((r[f]===undefined||r[f]===null||r[f]==='')&&l[f])r[f]=l[f];});
+    ['zone','date_livraison'].forEach(function(f){if((r[f]===undefined||r[f]===null||r[f]==='')&&l[f])r[f]=l[f];});
   });
   return Object.keys(map).map(function(k){return map[k];});
 }
@@ -1630,7 +1630,18 @@ async function supaUpsert(table,rows){
       return o;
     });
     var r=await supa.from(table).upsert(clean,{onConflict:'id'});
-    if(r.error)console.warn('supaUpsert',table,r.error);
+    /* Colonne absente côté Supabase (ex. zone) : on la retire et on réessaie, pour que le reste soit quand même synchronisé */
+    var tries=0;
+    while(r.error&&tries<6){
+      var mm=String(r.error.message||'').match(/'([^']+)' column|column "?([a-z_]+)"?/i);
+      var col=mm&&(mm[1]||mm[2]);
+      if(!col||!clean.length||!(col in clean[0]))break;
+      clean.forEach(function(o){delete o[col];});
+      if(!window.SYNC_WARNED){window.SYNC_WARNED=1;try{toast("Supabase : colonne '"+col+"' absente dans la table '"+table+"' — à ajouter pour synchroniser les zones","warning",8000);}catch(e){}}
+      tries++;
+      r=await supa.from(table).upsert(clean,{onConflict:'id'});
+    }
+    if(r.error){console.warn('supaUpsert',table,r.error);try{if(!window.SYNC_ERR_SHOWN){window.SYNC_ERR_SHOWN=1;toast('Synchronisation Supabase impossible ('+table+') : '+(r.error.message||''),'warning',8000);}}catch(e){}}
   }catch(e){console.warn('supaUpsert error',e);}
 }
 
@@ -1651,7 +1662,8 @@ async function loadFromSupa(){
       supaLoad('clients'),
       supaLoad('techniciens'),
       supaLoad('stock'),
-      supaLoad('profiles')
+      supaLoad('profiles'),
+      supaLoad('materiels')
     ]);
     var hasData=results.some(function(r){return r.length>0;});
     if(hasData){
@@ -1662,7 +1674,10 @@ async function loadFromSupa(){
       if(restoreZones()||zfix){saveLocal();if(SUPA_OK){supaUpsert('clients',D.clients);supaUpsert('techniciens',D.techniciens);supaUpsert('interventions',D.interventions);supaUpsert('historique',D.historique);}}
       D.techniciens   = mergeById(results[3], D.techniciens);
       D.stock         = mergeById(results[4], D.stock);
+      D.materiels     = mergeById(results[6], D.materiels);
       D.users         = results[5].length ? results[5] : D.users;
+      saveLocal();
+      saveToSupa().catch(function(){});
       return true;
     }
     /* Tables vides → pousser les données par défaut vers Supabase */
@@ -1678,6 +1693,7 @@ async function pushAllToSupa(){
   await supaUpsert('clients',D.clients);
   await supaUpsert('techniciens',D.techniciens);
   await supaUpsert('stock',D.stock);
+  await supaUpsert('materiels',D.materiels);
   /* profiles non inclus */
 }
 
@@ -1688,7 +1704,8 @@ async function saveToSupa(){
     ['historique',D.historique],
     ['clients',D.clients],
     ['techniciens',D.techniciens],
-    ['stock',D.stock]
+    ['stock',D.stock],
+    ['materiels',D.materiels]
   ];
   for(var t=0;t<tables.length;t++){
     if(tables[t][1]&&tables[t][1].length)await supaUpsert(tables[t][0],tables[t][1]);
