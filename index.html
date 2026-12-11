@@ -427,6 +427,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <div class="ni" id="ni-planning" onclick="goPage('planning',this)"><span class="ni-dot"></span>Planning</div>
 
       <div class="sb-sec">Références</div>
+      <div class="ni" id="ni-extract" onclick="goPage('extract',this)"><span class="ni-dot"></span>Extraction de données</div>
       <div class="ni" id="ni-materiels" onclick="goPage('materiels',this)"><span class="ni-dot"></span>Matériels</div>
       <div class="ni" id="ni-clients" onclick="goPage('clients',this)"><span class="ni-dot"></span>Clients</div>
       <div class="ni" id="ni-techniciens" onclick="goPage('techniciens',this)"><span class="ni-dot"></span>Techniciens</div>
@@ -1182,10 +1183,10 @@ function goPage(p,el){
   PAGE=p;CP=1;LS='';
   document.querySelectorAll('.ni').forEach(function(i){i.classList.remove('on');});
   var ni=document.getElementById('ni-'+p);if(ni)ni.classList.add('on');
-  var titles={dashboard:'Tableau de bord',interventions:'Interventions',historique:'Historique',journal:'Journal d\'activité',planning:'Planning',analytics:'Analytique KPIs',materiels:'Matériels',clients:'Clients',techniciens:'Techniciens',stock:'Pièces détachées',settings:'Réglages',mois:'Interventions du mois'};
+  var titles={dashboard:'Tableau de bord',interventions:'Interventions',historique:'Historique',journal:'Journal d\'activité',planning:'Planning',analytics:'Analytique KPIs',materiels:'Matériels',clients:'Clients',techniciens:'Techniciens',stock:'Pièces détachées',settings:'Réglages',mois:'Interventions du mois',extract:'Extraction de données'};
   var pt=document.getElementById('ptitle');if(pt)pt.textContent=titles[p]||p;
   var gs=document.getElementById('gsrc');if(gs)gs.value='';
-  var noAdd=['dashboard','historique','planning','analytics','settings','journal','mois'];
+  var noAdd=['dashboard','historique','planning','analytics','settings','journal','mois','extract'];
   var canAdd = noAdd.indexOf(p) < 0;
   if(p==='interventions' && !hasPerm('create_inter')) canAdd=false;
   var btnAdd = document.getElementById('btn-add');
@@ -1223,6 +1224,7 @@ function draw(p,f){
   else if(p==='stock')c.innerHTML=rStock(f);
   else if(p==='settings')c.innerHTML=rSettings();
   else if(p==='mois')c.innerHTML=rMois(f);
+  else if(p==='extract')c.innerHTML=rExtract();
 }
 function pag(arr){var t=arr.length,pg=Math.ceil(t/PS)||1;if(CP>pg)CP=pg;return{slice:arr.slice((CP-1)*PS,CP*PS),total:t,pages:pg};}
 function pagerH(t,pg){
@@ -1637,7 +1639,7 @@ async function supaUpsert(table,rows){
     while(r.error&&tries<6){
       var mm=String(r.error.message||'').match(/'([^']+)' column|column "?([a-z_]+)"?/i);
       var col=mm&&(mm[1]||mm[2]);
-      if(!col||!clean.length||!(col in clean[0]))break;
+      if(!col||!clean.some(function(o){return col in o;}))break;
       clean.forEach(function(o){delete o[col];});
       if(!window.SYNC_WARNED){window.SYNC_WARNED=1;try{toast("Supabase : colonne '"+col+"' absente dans la table '"+table+"' — à ajouter pour synchroniser les zones","warning",8000);}catch(e){}}
       tries++;
@@ -1792,6 +1794,74 @@ function showMonth(y,m){
 }
 function moisShift(d){var dt=new Date(MOIS_Y,MOIS_M+d,1);MOIS_Y=dt.getFullYear();MOIS_M=dt.getMonth();MOIS_Z=null;draw('mois',LS);}
 function moisZoneIdx(ix){MOIS_Z=ix<0?null:MOIS_ZL[ix];draw('mois',LS);}
+/* ================================================================
+   PAGE : EXTRACTION DE DONNÉES (matériels / interventions, état, avec ou sans devis)
+================================================================ */
+var EX={zone:'',etats:[],devis:'all',dstat:'',inclureSans:true};
+function exRows(){
+  var all=(D.historique||[]).concat(D.interventions||[]);
+  var rows=[];
+  all.forEach(function(i){
+    var m=(D.materiels||[]).find(function(x){return x.serie&&x.serie===i.serie&&x.article===i.article;})||(D.materiels||[]).find(function(x){return x.serie&&x.serie===i.serie;})||{};
+    var t=dvTotal(i.devis);
+    var avec=!!(i.devis&&(t.ht>0));
+    rows.push({zone:interZone(i),client:i.client||'',article:i.article||'',serie:i.serie||'',marque:m.marque||'',ref:'INT-'+String(i.id).padStart(4,'0'),etat:i.statut||'',tech:i.technicien||'',debut:i.date_debut||'',fin:i.date_fin||'',cloture:i.date_cloture||'',dstat:avec?(i.devis.statut||''):'',avec:avec,ht:t.ht,ttc:t.ttc,desc:i.description||''});
+  });
+  if(EX.inclureSans){
+    var used={};all.forEach(function(i){if(i.serie)used[i.article+'|'+i.serie]=1;});
+    (D.materiels||[]).forEach(function(m){
+      if(used[m.article+'|'+m.serie])return;
+      rows.push({zone:matZone(m),client:m.client||'',article:m.article||'',serie:m.serie||'',marque:m.marque||'',ref:'',etat:'Sans intervention',tech:'',debut:'',fin:'',cloture:'',dstat:'',avec:false,ht:0,ttc:0,desc:''});
+    });
+  }
+  return rows.filter(function(r){
+    if(EX.zone&&r.zone!==EX.zone)return false;
+    if(EX.etats.length&&EX.etats.indexOf(r.etat)<0)return false;
+    if(EX.devis==='avec'&&!r.avec)return false;
+    if(EX.devis==='sans'&&r.avec)return false;
+    if(EX.dstat&&r.dstat!==EX.dstat)return false;
+    return true;
+  });
+}
+function exSet(k,v){EX[k]=v;draw('extract','');}
+function exToggleEtat(e){var ix=EX.etats.indexOf(e);if(ix>=0)EX.etats.splice(ix,1);else EX.etats.push(e);draw('extract','');}
+var EX_COLS=[['Zone','zone'],['Client','client'],['Matériel','article'],['N° série','serie'],['Marque','marque'],['Intervention','ref'],['État','etat'],['Technicien','tech'],['Date début','debut'],['Date fin','fin'],['Date clôture','cloture'],['Statut devis','dstat'],['Total HT','ht'],['Total TTC','ttc'],['Description','desc']];
+function exCell(r,k){var v=r[k];if(v===undefined||v===null)return'';if(k==='debut'||k==='fin'||k==='cloture')return v?fmtDate(v):'';return v;}
+function exportCsv(){
+  var rows=exRows();
+  var esc=function(v){v=String(v===undefined||v===null?'':v);return /[";\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+  var lines=[EX_COLS.map(function(c){return esc(c[0]);}).join(';')];
+  rows.forEach(function(r){lines.push(EX_COLS.map(function(c){var v=exCell(r,c[1]);if(typeof v==='number')v=String(v).replace('.',',');return esc(v);}).join(';'));});
+  var blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='extraction_'+todayStr()+'.csv';
+  document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
+  toast(rows.length+' lignes exportées','success',2500);
+}
+function rExtract(){
+  var rows=exRows();
+  var etats=SI.concat(['Sans intervention']);
+  var zones=ZONES.filter(function(z){return z!=='Autre'||D.clients.some(function(c){return c.zone==='Autre';});});
+  var chips=etats.map(function(e){return'<span class="zchip'+(EX.etats.indexOf(e)>=0?' on':'')+'" onclick="exToggleEtat(\''+e+'\')">'+e+'</span>';}).join('');
+  var dchips=[['all','Avec ou sans devis'],['avec','Avec devis'],['sans','Sans devis']].map(function(x){return'<span class="zchip'+(EX.devis===x[0]?' on':'')+'" onclick="exSet(\'devis\',\''+x[0]+'\')">'+x[1]+'</span>';}).join('');
+  var tHT=rows.reduce(function(a,r){return a+r.ht;},0),tTTC=rows.reduce(function(a,r){return a+r.ttc;},0);
+  var show=rows.slice(0,300);
+  var body=show.map(function(r){
+    return'<tr><td>'+(r.zone?zBadge(r.zone):'—')+'</td><td>'+escH(r.client)+'</td><td style="font-weight:600">'+escH(r.article)+'</td><td>'+escH(r.serie)+'</td><td>'+escH(r.ref||'—')+'</td><td>'+escH(r.etat||'—')+'</td><td>'+escH(r.dstat||(r.avec?'':'Sans devis'))+'</td><td style="text-align:right">'+(r.ttc?eur(r.ttc):'—')+'</td></tr>';
+  }).join('');
+  return'<div class="card" style="padding:14px;margin-bottom:12px">'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px">'+
+      '<div><div class="filter-label" style="font-size:10px;font-weight:700;color:var(--txt2);margin-bottom:4px">ZONE</div><select class="fi" onchange="exSet(\'zone\',this.value)"><option value="">Toutes les zones</option>'+zones.map(function(z){return'<option value="'+escH(z)+'"'+(EX.zone===z?' selected':'')+'>'+escH(z)+'</option>';}).join('')+'</select></div>'+
+      '<div><div class="filter-label" style="font-size:10px;font-weight:700;color:var(--txt2);margin-bottom:4px">STATUT DU DEVIS</div><select class="fi" onchange="exSet(\'dstat\',this.value)"><option value="">Tous</option>'+DV_STATS.map(function(s){return'<option'+(EX.dstat===s?' selected':'')+'>'+s+'</option>';}).join('')+'</select></div>'+
+    '</div>'+
+    '<div style="font-size:10px;font-weight:700;color:var(--txt2);margin-bottom:6px">ÉTAT <span style="font-weight:500">(aucun choix = tous les états)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">'+chips+'</div>'+
+    '<div style="font-size:10px;font-weight:700;color:var(--txt2);margin-bottom:6px">DEVIS</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">'+dchips+'</div>'+
+    '<label style="font-size:12px;display:flex;gap:6px;align-items:center;margin-bottom:12px"><input type="checkbox"'+(EX.inclureSans?' checked':'')+' onchange="exSet(\'inclureSans\',this.checked)"> Inclure les matériels sans aucune intervention</label>'+
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="bp" onclick="exportCsv()">⬇ Télécharger (Excel / CSV)</button><span style="font-size:12px;color:var(--txt2)"><b>'+rows.length+'</b> lignes · HT '+eur(tHT)+' · TTC '+eur(tTTC)+'</span></div>'+
+  '</div>'+
+  '<div class="card"><div class="tw"><table class="tbl"><thead><tr><th>Zone</th><th>Client</th><th>Matériel</th><th>N° série</th><th>Intervention</th><th>État</th><th>Devis</th><th style="text-align:right">TTC</th></tr></thead><tbody>'+(body||'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--txt3)">Aucun résultat</td></tr>')+'</tbody></table></div>'+
+  (rows.length>300?'<div style="padding:10px;font-size:11px;color:var(--txt3)">Aperçu limité à 300 lignes — le fichier téléchargé contient les '+rows.length+' lignes.</div>':'')+'</div>';
+}
+
 function rMois(f){
   var key=MOIS_Y+'-'+String(MOIS_M+1).padStart(2,'0');
   var inM=function(ds){return!!ds&&String(ds).slice(0,7)===key;};
