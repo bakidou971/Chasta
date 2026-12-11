@@ -962,9 +962,10 @@ function hasPerm(perm){
     'view_stock':      ['responsable','admin'],
     'order_stock':     ['responsable'],
     'edit_stock':      ['admin'],
-    'edit_materiels':  ['admin'],
-    'edit_clients':    ['admin'],
-    'edit_techniciens':['admin'],
+    'edit_materiels':  ['admin','responsable'],
+    'edit_clients':    ['admin','responsable'],
+    'edit_techniciens':['admin','responsable'],
+    'view_extract':    ['responsable','admin'],
     'manage_users':    ['admin'],
     'change_devis_stat':['responsable','commercial'],
     'view_planning':   ['responsable','technicien'],
@@ -1194,7 +1195,7 @@ function goPage(p,el){
   draw(p,'');
 }
 function applySidebarPerms(){
-  var ids = ['ni-analytics','ni-stock','ni-settings','ni-materiels','ni-clients','ni-techniciens','ni-planning'];
+  var ids = ['ni-analytics','ni-stock','ni-settings','ni-materiels','ni-clients','ni-techniciens','ni-planning','ni-extract'];
   var perms = {
     'ni-analytics':   'view_analytics',
     'ni-stock':       'view_stock',
@@ -1202,7 +1203,8 @@ function applySidebarPerms(){
     'ni-materiels':   'view_materiels',
     'ni-clients':     'view_clients',
     'ni-techniciens': 'view_techniciens',
-    'ni-planning':    'view_planning'
+    'ni-planning':    'view_planning',
+    'ni-extract':     'view_extract'
   };
   ids.forEach(function(id){
     var el = document.getElementById(id);
@@ -2455,7 +2457,7 @@ function rSettings(){
       '<td style="font-family:monospace;font-size:11px;color:var(--txt2)">'+escH(u.email||'—')+'</td>'+
       '<td>'+roleBadge(u.role||'technicien')+'</td>'+
       '<td>'+(isCreateur?'<span style="font-size:10px;color:var(--txt3)">Non modifiable</span>':'<button class="bs" style="font-size:10px;padding:3px 7px" onclick="editUser('+u.id+')">Modifier rôle</button>')+'</td>'+
-      '<td>'+(isCreateur?'':'<button style="font-size:10px;padding:3px 7px;background:var(--redbg);color:var(--redtxt);border:1px solid #fca5a5;border-radius:var(--r);cursor:pointer" onclick="delUser('+u.id+')">Retirer</button>')+'</td>'+
+      '<td>'+(isCreateur?'':'<button style="font-size:10px;padding:3px 7px;background:var(--redbg);color:var(--redtxt);border:1px solid #fca5a5;border-radius:var(--r);cursor:pointer" onclick="delUser(this.getAttribute(\'data-uid\'))" data-uid="'+escH(String(u.id))+'">Retirer</button>')+'</td>'+
     '</tr>';
   }).join('');
   return'<div class="card" style="margin-bottom:12px">'+
@@ -3049,11 +3051,13 @@ function saveUser(){
   saveLocal();closeModal();draw('settings','');toast('Utilisateur enregistré','success');
 }
 function delUser(id){
-  var u=USERS.find(function(x){return x.id===id;});
+  var u=USERS.find(function(x){return String(x.id)===String(id);});
   if(!u)return;
+  id=u.id;
   if(u.role==='createur'){alert('Impossible de supprimer le créateur.');return;}
   if(!confirm('Retirer l\'accès de '+u.nom+' ?'))return;
-  USERS=USERS.filter(function(x){return x.id!==id;});
+  USERS=USERS.filter(function(x){return String(x.id)!==String(id);});
+  D.users=USERS;
   if(SUPA_OK)supaDelete('profiles',id);
   saveLocal();draw('settings','');toast('Accès retiré','success');
 }
