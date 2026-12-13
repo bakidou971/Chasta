@@ -422,6 +422,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <div class="sb-sec">Principal</div>
       <div class="ni on" id="ni-dashboard" onclick="goPage('dashboard',this)"><span class="ni-dot"></span>Tableau de bord</div>
       <div class="ni" id="ni-interventions" onclick="goPage('interventions',this)"><span class="ni-dot"></span>Interventions</div>
+      <div class="ni" id="ni-devis" onclick="goPage('devis',this)"><span class="ni-dot"></span>Suivi des devis</div>
       <div class="ni" id="ni-historique" onclick="goPage('historique',this)"><span class="ni-dot"></span>Historique</div>
       <div class="ni" id="ni-journal" onclick="goPage('journal',this)"><span class="ni-dot"></span>Journal d'activité</div>
       <div class="ni" id="ni-planning" onclick="goPage('planning',this)"><span class="ni-dot"></span>Planning</div>
@@ -968,6 +969,7 @@ function hasPerm(perm){
     'edit_techniciens':['admin','responsable'],
     'view_extract':    ['responsable','admin'],
     'view_agences':    ['responsable'],
+    'view_devis':      ['responsable','commercial'],
     'manage_users':    ['admin'],
     'change_devis_stat':['responsable','commercial'],
     'view_planning':   ['responsable','technicien'],
@@ -1186,10 +1188,10 @@ function goPage(p,el){
   PAGE=p;CP=1;LS='';
   document.querySelectorAll('.ni').forEach(function(i){i.classList.remove('on');});
   var ni=document.getElementById('ni-'+p);if(ni)ni.classList.add('on');
-  var titles={dashboard:'Tableau de bord',interventions:'Interventions',historique:'Historique',journal:'Journal d\'activité',planning:'Planning',analytics:'Analytique KPIs',materiels:'Matériels',clients:'Clients',techniciens:'Techniciens',stock:'Pièces détachées',settings:'Réglages',mois:'Interventions du mois',extract:'Extraction de données',agences:'Performance des agences'};
+  var titles={dashboard:'Tableau de bord',interventions:'Interventions',historique:'Historique',journal:'Journal d\'activité',planning:'Planning',analytics:'Analytique KPIs',materiels:'Matériels',clients:'Clients',techniciens:'Techniciens',stock:'Pièces détachées',settings:'Réglages',mois:'Interventions du mois',extract:'Extraction de données',agences:'Performance des agences',devis:'Suivi des devis'};
   var pt=document.getElementById('ptitle');if(pt)pt.textContent=titles[p]||p;
   var gs=document.getElementById('gsrc');if(gs)gs.value='';
-  var noAdd=['dashboard','historique','planning','analytics','settings','journal','mois','extract','agences'];
+  var noAdd=['dashboard','historique','planning','analytics','settings','journal','mois','extract','agences','devis'];
   var canAdd = noAdd.indexOf(p) < 0;
   if(p==='interventions' && !hasPerm('create_inter')) canAdd=false;
   var btnAdd = document.getElementById('btn-add');
@@ -1197,7 +1199,7 @@ function goPage(p,el){
   draw(p,'');
 }
 function applySidebarPerms(){
-  var ids = ['ni-analytics','ni-stock','ni-settings','ni-materiels','ni-clients','ni-techniciens','ni-planning','ni-extract','ni-agences'];
+  var ids = ['ni-analytics','ni-stock','ni-settings','ni-materiels','ni-clients','ni-techniciens','ni-planning','ni-extract','ni-agences','ni-devis'];
   var perms = {
     'ni-analytics':   'view_analytics',
     'ni-stock':       'view_stock',
@@ -1207,7 +1209,8 @@ function applySidebarPerms(){
     'ni-techniciens': 'view_techniciens',
     'ni-planning':    'view_planning',
     'ni-extract':     'view_extract',
-    'ni-agences':     'view_agences'
+    'ni-agences':     'view_agences',
+    'ni-devis':       'view_devis'
   };
   ids.forEach(function(id){
     var el = document.getElementById(id);
@@ -1231,6 +1234,7 @@ function draw(p,f){
   else if(p==='mois')c.innerHTML=rMois(f);
   else if(p==='extract')c.innerHTML=rExtract();
   else if(p==='agences')c.innerHTML=rPerf();
+  else if(p==='devis')c.innerHTML=rDevis();
 }
 function pag(arr){var t=arr.length,pg=Math.ceil(t/PS)||1;if(CP>pg)CP=pg;return{slice:arr.slice((CP-1)*PS,CP*PS),total:t,pages:pg};}
 function pagerH(t,pg){
@@ -1936,6 +1940,77 @@ function rPerf(){
     '<div class="card" style="padding:14px;margin-bottom:12px"><div class="chart-title">CA accepté par agence <span style="font-weight:500;color:var(--txt3);font-size:10px">— '+lab[PERF_P]+' (interventions clôturées, devis acceptés)</span></div>'+(bars||'<div style="color:var(--txt3)">Aucune donnée</div>')+'</div>'+
     '<div class="card"><div class="tw"><table class="tbl"><thead><tr><th>Agence</th><th style="text-align:right">CA accepté</th><th style="text-align:right">CA devisé</th><th style="text-align:right">Nouvelles</th><th style="text-align:right">Clôturées</th><th style="text-align:right">Ouvertes</th><th style="text-align:right">En retard</th><th style="text-align:right">Devis en attente</th><th style="text-align:right">Délai moyen</th></tr></thead><tbody>'+rows+totRow+'</tbody></table></div></div>'+
     '<div style="font-size:11px;color:var(--txt3);margin-top:10px;line-height:1.5">Les flèches comparent à la période précédente (vert = amélioration, rouge = dégradation). « Ouvertes », « En retard » et « Devis en attente » sont l\'état actuel, sans comparaison. CA devisé = devis non refusés des interventions créées sur la période. Délai moyen = début → clôture des interventions terminées sur la période. Cliquer sur une agence ouvre l\'extraction filtrée.</div>';
+}
+
+/* ================================================================
+   PAGE : SUIVI DES DEVIS (envoi, relances, validation, refus)
+================================================================ */
+var DVP={z:'',p:'month'};
+function dvAmt(i){return dvTotal(i.devis).ttc;}
+function dvHas(i){return !!(i.devis&&dvTotal(i.devis).ht>0);}
+function dvRefDate(i){var d=i.devis||{};return String(d.date_validation||d.date_envoi||d.date_devis||i.date_debut||'').slice(0,10);}
+function dvAge(i){var d=i.devis||{};var s=d.date_relance||d.date_envoi||d.date_devis||i.date_debut;return s?Math.max(0,calBetween(String(s).slice(0,10),todayStr())):0;}
+function dvStatAuto(){
+  var s=gv('dv-stat'),t=todayStr();
+  var e=document.getElementById('dv-envoi'),v=document.getElementById('dv-valid');
+  if(s==='Envoyé'&&e&&!e.value)e.value=t;
+  if((s==='Accepté'||s==='Refusé')&&v&&!v.value)v.value=t;
+  if((s==='Accepté'||s==='Refusé')&&e&&!e.value)e.value=t;
+}
+function dvAct(id,act){
+  var i=D.interventions.find(function(x){return x.id===id;});if(!i||!i.devis)return;
+  var dv=i.devis,t=todayStr(),ref=escH(i.article||'')+(i.serie?' ('+i.serie+')':'');
+  if(act==='relance'){dv.nb_relances=(Number(dv.nb_relances)||0)+1;dv.date_relance=t;if(dv.statut==='En attente'){dv.statut='Envoyé';dv.date_envoi=dv.date_envoi||t;}logAction('inter_edit','Devis relancé (relance n°'+dv.nb_relances+')',ref);}
+  else if(act==='accept'){dv.statut='Accepté';dv.date_validation=t;dv.date_envoi=dv.date_envoi||t;logAction('inter_edit','Devis accepté',ref);}
+  else if(act==='refus'){var m=prompt('Motif du refus du devis ?');if(m===null)return;dv.statut='Refusé';dv.date_validation=t;dv.date_envoi=dv.date_envoi||t;dv.motif_refus=m;logAction('inter_edit','Devis refusé : '+m,ref);}
+  save();draw('devis','');
+}
+function rDevis(){
+  var act=D.interventions||[],all=(D.historique||[]).concat(act);
+  var r=perfRange(DVP.p,false),a=r[0],b=r[1];
+  var okZ=function(i){return !DVP.z||interZone(i)===DVP.z;};
+  var inR=function(i){var d=dvRefDate(i);return DVP.p==='all'||(d>=a&&d<=b);};
+  var base=all.filter(okZ);
+  var withDv=base.filter(function(i){return dvHas(i)&&i.statut!=='Annulé'||(dvHas(i)&&i.devis.statut==='Accepté');}).filter(inR);
+  var accep=withDv.filter(function(i){return i.devis.statut==='Accepté';});
+  var refus=withDv.filter(function(i){return i.devis.statut==='Refusé';});
+  var wait=act.filter(okZ).filter(function(i){return dvHas(i)&&(i.devis.statut==='En attente'||i.devis.statut==='Envoyé')&&i.statut!=='Annulé';});
+  var aFaire=act.filter(okZ).filter(function(i){return !dvHas(i)&&i.statut!=='Terminé'&&i.statut!=='Annulé';});
+  var sum=function(l){return l.reduce(function(s,i){return s+dvAmt(i);},0);};
+  var traites=accep.length+refus.length;
+  var taux=traites?Math.round(accep.length/traites*100):null;
+  var vals=accep.concat(refus).filter(function(i){return i.devis.date_validation&&(i.devis.date_envoi||i.devis.date_devis);}).map(function(i){return calBetween(String(i.devis.date_envoi||i.devis.date_devis).slice(0,10),String(i.devis.date_validation).slice(0,10));});
+  var delai=vals.length?Math.round(vals.reduce(function(s,x){return s+x;},0)/vals.length*10)/10:null;
+  var relances=withDv.reduce(function(s,i){return s+(Number(i.devis.nb_relances)||0);},0);
+  var motifs={};refus.forEach(function(i){var m=(i.devis.motif_refus||'Non précisé').trim()||'Non précisé';motifs[m]=(motifs[m]||0)+1;});
+  var mlist=Object.keys(motifs).sort(function(x,y){return motifs[y]-motifs[x];}).map(function(m){return escH(m)+' <b>('+motifs[m]+')</b>';}).join(' · ');
+  var lab={month:'Ce mois',quarter:'Ce trimestre',year:'Cette année',all:'Tout'};
+  var tabs='<div class="period-tabs">'+['month','quarter','year','all'].map(function(x){return'<div class="ptab'+(DVP.p===x?' on':'')+'" onclick="DVP.p=\''+x+'\';draw(\'devis\',\'\')">'+lab[x]+'</div>';}).join('')+'</div>';
+  var zs=ZONES.filter(function(z){return all.some(function(i){return interZone(i)===z;});});
+  var chips='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"><span class="zchip'+(!DVP.z?' on':'')+'" onclick="DVP.z=\'\';draw(\'devis\',\'\')">Toutes zones</span>'+zs.map(function(z){return'<span class="zchip'+(DVP.z===z?' on':'')+'" onclick="DVP.z=\''+escH(z)+'\';draw(\'devis\',\'\')"><span class="zdot" style="background:'+zColor(z)+'"></span>'+escH(zShort(z))+'</span>';}).join('')+'</div>';
+  var kp=function(l,v,s,c){return'<div class="kp" style="border-left-color:'+c+'"><div class="kp-l">'+l+'</div><div class="kp-v">'+v+'</div><div class="kp-s">'+(s||'&nbsp;')+'</div></div>';};
+  var kpis='<div class="kg" style="grid-template-columns:repeat(4,1fr)">'+
+    kp('À réaliser',aFaire.length,'interventions sans devis','#d97706')+
+    kp('En attente de réponse',wait.length,eur(sum(wait))+' TTC','#2563eb')+
+    kp('Acceptés',accep.length,eur(sum(accep))+' TTC','#16a34a')+
+    kp('Refusés',refus.length,eur(sum(refus))+' perdus','#dc2626')+
+  '</div><div class="kg" style="grid-template-columns:repeat(4,1fr)">'+
+    kp('Taux d\'acceptation',taux===null?'—':taux+' %',traites+' devis traités','#7c3aed')+
+    kp('Délai moyen de validation',delai===null?'—':delai+' j','envoi → réponse','#0891b2')+
+    kp('Relances',relances,'sur la période','#ea580c')+
+    kp('Montant devisé',eur(sum(withDv)),withDv.length+' devis','#1e40af')+
+  '</div>';
+  wait.sort(function(x,y){return dvAge(y)-dvAge(x);});
+  var rows=wait.map(function(i){
+    var d=i.devis,age=dvAge(i),col=age>=15?'var(--redtxt)':age>=7?'var(--ambertxt)':'var(--txt)';
+    return'<tr><td style="font-family:monospace;font-size:11px">INT-'+String(i.id).padStart(4,'0')+'</td><td>'+(interZone(i)?zBadge(interZone(i)):'—')+'</td><td>'+escH(i.client||'')+'</td><td style="font-weight:600">'+escH(i.article||'')+'</td>'+
+      '<td style="text-align:right">'+eur(dvAmt(i))+'</td><td>'+escH(d.statut)+'</td><td>'+(d.date_envoi?fmtDate(d.date_envoi):(d.date_devis?fmtDate(d.date_devis):'—'))+'</td>'+
+      '<td style="font-weight:700;color:'+col+'">'+age+' j</td><td>'+(Number(d.nb_relances)||0)+'</td>'+
+      '<td style="white-space:nowrap"><button class="bs" onclick="dvAct('+i.id+',\'relance\')">Relancer</button> <button class="bg-btn" onclick="dvAct('+i.id+',\'accept\')">Accepté</button> <button class="bd" onclick="dvAct('+i.id+',\'refus\')">Refusé</button> <button class="bs" onclick="viewInter('+i.id+')">Ouvrir</button></td></tr>';
+  }).join('');
+  return tabs+chips+kpis+
+    '<div class="card"><div class="ch"><span class="ct2">Devis en attente de réponse ('+wait.length+')</span><span class="cc">les plus anciens d\'abord — orange à 7 jours, rouge à 15 jours sans nouvelles</span></div><div class="tw"><table class="tbl"><thead><tr><th>ID</th><th>Zone</th><th>Client</th><th>Matériel</th><th style="text-align:right">Montant TTC</th><th>Statut</th><th>Envoyé le</th><th>Sans réponse</th><th>Relances</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--txt3)">Aucun devis en attente</td></tr>')+'</tbody></table></div></div>'+
+    '<div class="card" style="padding:14px"><div class="chart-title">Motifs de refus <span style="font-weight:500;color:var(--txt3);font-size:10px">— '+lab[DVP.p]+'</span></div><div style="font-size:12px;line-height:1.7">'+(mlist||'<span style="color:var(--txt3)">Aucun refus sur la période</span>')+'</div></div>';
 }
 
 function rMois(f){
@@ -2741,7 +2816,7 @@ function renderDvTot(){
 function refreshDvP(){var z=document.getElementById('dvp-list');if(z)z.innerHTML=renderDvP();updateDvTot();}
 function refreshDvMO(){var z=document.getElementById('dvm-list');if(z)z.innerHTML=renderDvMO();updateDvTot();}
 function updateDvTot(){var z=document.getElementById('dv-tot-zone');if(z)z.innerHTML=renderDvTot();}
-function collectDevis(){return{statut:gv('dv-stat'),date_devis:gv('dv-date'),vgp:gb('dv-vgp'),tva:gn('dv-tva')||20,lignes_pieces:DV_P.slice(),mo:DV_MO.slice(),notes:gv('dv-notes')};}
+function collectDevis(){var _o=(EID&&D.interventions.find(function(x){return x.id===EID;}))||{};var _d=_o.devis||{};return{statut:gv('dv-stat'),date_devis:gv('dv-date'),date_envoi:gv('dv-envoi'),date_validation:gv('dv-valid'),nb_relances:gn('dv-relances')||0,date_relance:_d.date_relance||'',motif_refus:gv('dv-motif'),commercial:gv('dv-comm'),vgp:gb('dv-vgp'),tva:gn('dv-tva')||20,lignes_pieces:DV_P.slice(),mo:DV_MO.slice(),notes:gv('dv-notes')};}
 
 /* ================================================================
    INTERVENTION MODAL
@@ -2794,9 +2869,14 @@ function mInter(id){
     '</div></div>';
 
   var tab2='<div class="fg2">'+
-    '<div class="fg"><label class="fl">Statut devis</label><select class="fi" id="dv-stat">'+opts(DV_STATS,dvS)+'</select></div>'+
+    '<div class="fg"><label class="fl">Statut devis</label><select class="fi" id="dv-stat" onchange="dvStatAuto()">'+opts(DV_STATS,dvS)+'</select></div>'+
     '<div class="fg"><label class="fl">Date devis</label><input class="fi" type="date" id="dv-date" value="'+dvD+'"></div>'+
   '</div>'+
+  '<div class="fg2"><div class="fg"><label class="fl">Date d\'envoi au client</label><input class="fi" type="date" id="dv-envoi" value="'+((d.devis&&d.devis.date_envoi)||'')+'"></div>'+
+    '<div class="fg"><label class="fl">Date de réponse client</label><input class="fi" type="date" id="dv-valid" value="'+((d.devis&&d.devis.date_validation)||'')+'"></div></div>'+
+  '<div class="fg2"><div class="fg"><label class="fl">Nombre de relances</label><input class="fi" type="number" min="0" id="dv-relances" value="'+((d.devis&&d.devis.nb_relances)||0)+'"></div>'+
+    '<div class="fg"><label class="fl">Commercial responsable</label><input class="fi" id="dv-comm" value="'+escH((d.devis&&d.devis.commercial)||'')+'"></div></div>'+
+  '<div class="fg"><label class="fl">Motif de refus</label><input class="fi" id="dv-motif" placeholder="Si le devis est refusé" value="'+escH((d.devis&&d.devis.motif_refus)||'')+'"></div>'+
   '<div class="vgp-box"><input type="checkbox" id="dv-vgp" style="width:16px;height:16px;cursor:pointer" onchange="onVgpToggle(this.checked)" '+dvV+'> <label for="dv-vgp" style="font-size:12px;font-weight:600;color:var(--cyantxt);cursor:pointer">VGP effectuée — relance automatique à 6 mois</label></div>'+
   '<div class="dv-sec"><div class="dv-sec-title">Pièces</div><div id="dvp-list">'+renderDvP()+'</div>'+
     '<button class="bs" onclick="DV_P.push({desc:\'\',qte:1,pu:0});refreshDvP()" style="font-size:11px;margin-top:5px">+ Ajouter pièce</button>'+
@@ -3154,6 +3234,9 @@ function saveModal(){
     if(manquePieces&&fstat!=='En attente pièces')fstat='En attente pièces';
     var o={id:EID||(nextId('inter')),zone:gv('fzone'),article:gv('fart-in'),serie:gv('fserie-in'),client:gv('fcli'),statut:fstat,technicien:gv('ftech'),date_debut:gv('fdeb'),date_fin:gv('dfin'),description:gv('fdesc'),pieces:TMP_PIECES.slice(),devis:collectDevis()};
     var ref=escH(o.article)+(o.serie?' ('+o.serie+')':'');
+    var _old0=EID?(D.interventions.find(function(x){return x.id===EID;})||{}):{};
+    o.hist_statut=(_old0.hist_statut||[]).slice();
+    if(_old0.statut!==o.statut)o.hist_statut.push({statut:o.statut,date:new Date().toISOString(),user:(CURRENT_USER&&CURRENT_USER.nom)||''});
     if(EID){
       var old=D.interventions.find(function(x){return x.id===EID;})||{};
       var i=D.interventions.findIndex(function(x){return x.id===EID;});if(i>=0)D.interventions[i]=o;
