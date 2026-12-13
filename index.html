@@ -425,6 +425,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <div class="ni" id="ni-historique" onclick="goPage('historique',this)"><span class="ni-dot"></span>Historique</div>
       <div class="ni" id="ni-journal" onclick="goPage('journal',this)"><span class="ni-dot"></span>Journal d'activité</div>
       <div class="ni" id="ni-planning" onclick="goPage('planning',this)"><span class="ni-dot"></span>Planning</div>
+      <div class="ni" id="ni-agences" onclick="goPage('agences',this)"><span class="ni-dot"></span>Performance des agences</div>
 
       <div class="sb-sec">Références</div>
       <div class="ni" id="ni-extract" onclick="goPage('extract',this)"><span class="ni-dot"></span>Extraction de données</div>
@@ -966,6 +967,7 @@ function hasPerm(perm){
     'edit_clients':    ['admin','responsable'],
     'edit_techniciens':['admin','responsable'],
     'view_extract':    ['responsable','admin'],
+    'view_agences':    ['responsable'],
     'manage_users':    ['admin'],
     'change_devis_stat':['responsable','commercial'],
     'view_planning':   ['responsable','technicien'],
@@ -1184,10 +1186,10 @@ function goPage(p,el){
   PAGE=p;CP=1;LS='';
   document.querySelectorAll('.ni').forEach(function(i){i.classList.remove('on');});
   var ni=document.getElementById('ni-'+p);if(ni)ni.classList.add('on');
-  var titles={dashboard:'Tableau de bord',interventions:'Interventions',historique:'Historique',journal:'Journal d\'activité',planning:'Planning',analytics:'Analytique KPIs',materiels:'Matériels',clients:'Clients',techniciens:'Techniciens',stock:'Pièces détachées',settings:'Réglages',mois:'Interventions du mois',extract:'Extraction de données'};
+  var titles={dashboard:'Tableau de bord',interventions:'Interventions',historique:'Historique',journal:'Journal d\'activité',planning:'Planning',analytics:'Analytique KPIs',materiels:'Matériels',clients:'Clients',techniciens:'Techniciens',stock:'Pièces détachées',settings:'Réglages',mois:'Interventions du mois',extract:'Extraction de données',agences:'Performance des agences'};
   var pt=document.getElementById('ptitle');if(pt)pt.textContent=titles[p]||p;
   var gs=document.getElementById('gsrc');if(gs)gs.value='';
-  var noAdd=['dashboard','historique','planning','analytics','settings','journal','mois','extract'];
+  var noAdd=['dashboard','historique','planning','analytics','settings','journal','mois','extract','agences'];
   var canAdd = noAdd.indexOf(p) < 0;
   if(p==='interventions' && !hasPerm('create_inter')) canAdd=false;
   var btnAdd = document.getElementById('btn-add');
@@ -1195,7 +1197,7 @@ function goPage(p,el){
   draw(p,'');
 }
 function applySidebarPerms(){
-  var ids = ['ni-analytics','ni-stock','ni-settings','ni-materiels','ni-clients','ni-techniciens','ni-planning','ni-extract'];
+  var ids = ['ni-analytics','ni-stock','ni-settings','ni-materiels','ni-clients','ni-techniciens','ni-planning','ni-extract','ni-agences'];
   var perms = {
     'ni-analytics':   'view_analytics',
     'ni-stock':       'view_stock',
@@ -1204,7 +1206,8 @@ function applySidebarPerms(){
     'ni-clients':     'view_clients',
     'ni-techniciens': 'view_techniciens',
     'ni-planning':    'view_planning',
-    'ni-extract':     'view_extract'
+    'ni-extract':     'view_extract',
+    'ni-agences':     'view_agences'
   };
   ids.forEach(function(id){
     var el = document.getElementById(id);
@@ -1227,6 +1230,7 @@ function draw(p,f){
   else if(p==='settings')c.innerHTML=rSettings();
   else if(p==='mois')c.innerHTML=rMois(f);
   else if(p==='extract')c.innerHTML=rExtract();
+  else if(p==='agences')c.innerHTML=rPerf();
 }
 function pag(arr){var t=arr.length,pg=Math.ceil(t/PS)||1;if(CP>pg)CP=pg;return{slice:arr.slice((CP-1)*PS,CP*PS),total:t,pages:pg};}
 function pagerH(t,pg){
@@ -1862,6 +1866,76 @@ function rExtract(){
   '</div>'+
   '<div class="card"><div class="tw"><table class="tbl"><thead><tr><th>Zone</th><th>Client</th><th>Matériel</th><th>N° série</th><th>Intervention</th><th>État</th><th>Devis</th><th style="text-align:right">TTC</th></tr></thead><tbody>'+(body||'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--txt3)">Aucun résultat</td></tr>')+'</tbody></table></div>'+
   (rows.length>300?'<div style="padding:10px;font-size:11px;color:var(--txt3)">Aperçu limité à 300 lignes — le fichier téléchargé contient les '+rows.length+' lignes.</div>':'')+'</div>';
+}
+
+/* ================================================================
+   PAGE : PERFORMANCE DES AGENCES (comparaison des zones)
+================================================================ */
+var PERF_P='month';
+function perfRange(p,prev){
+  var n=new Date(),y=n.getFullYear(),m=n.getMonth(),a,b;
+  function d(yy,mm,dd){return yy+'-'+String(mm+1).padStart(2,'0')+'-'+String(dd).padStart(2,'0');}
+  if(p==='month'){var s=new Date(y,m+(prev?-1:0),1),e=new Date(y,m+(prev?0:1),0);a=ymd(s);b=ymd(e);}
+  else if(p==='quarter'){var q=Math.floor(m/3)+(prev?-1:0),yy=y;if(q<0){q=3;yy--;}a=d(yy,q*3,1);b=ymd(new Date(yy,q*3+3,0));}
+  else if(p==='year'){var y2=y+(prev?-1:0);a=y2+'-01-01';b=y2+'-12-31';}
+  else{a='0000-01-01';b='9999-12-31';}
+  return[a,b];
+}
+function perfStats(z,p,prev){
+  var r=perfRange(p,prev),a=r[0],b=r[1];
+  var inR=function(ds){ds=ds?String(ds).slice(0,10):'';return!!ds&&ds>=a&&ds<=b;};
+  var hist=(D.historique||[]).filter(function(i){return interZone(i)===z;});
+  var act=(D.interventions||[]).filter(function(i){return interZone(i)===z;});
+  var all=hist.concat(act);
+  var clos=hist.filter(function(i){return i.statut==='Terminé'&&inR(i.date_cloture);});
+  var ca=hist.filter(function(i){return inR(i.date_cloture);}).reduce(function(s,i){return s+dvCA(i);},0);
+  var nouv=all.filter(function(i){return inR(i.date_debut);});
+  var devise=nouv.filter(function(i){return i.devis&&i.statut!=='Annulé'&&i.devis.statut!=='Refusé'&&dvTotal(i.devis).ht>0;}).reduce(function(s,i){return s+dvTotal(i.devis).ttc;},0);
+  var durs=clos.filter(function(i){return i.date_debut;}).map(function(i){return calBetween(i.date_debut,i.date_cloture);});
+  var delai=durs.length?Math.round(durs.reduce(function(s,x){return s+x;},0)/durs.length*10)/10:null;
+  return{ca:ca,devise:devise,nouv:nouv.length,clos:clos.length,delai:delai,
+    ouvertes:prev?null:act.length,
+    retards:prev?null:act.filter(function(i){return getPrio(i).label==='Dépassé';}).length,
+    attente:prev?null:act.filter(function(i){return i.devis&&dvTotal(i.devis).ht>0&&(i.devis.statut==='En attente'||i.devis.statut==='Envoyé');}).length};
+}
+function perfDelta(cur,prev,badUp,isEur){
+  if(prev===null||prev===undefined||cur===null)return'';
+  var diff=cur-prev;if(Math.abs(diff)<0.005)return'<div style="font-size:10px;color:var(--txt3)">= période préc.</div>';
+  var up=diff>0,good=badUp?!up:up;
+  return'<div style="font-size:10px;font-weight:700;color:'+(good?'var(--greentxt)':'var(--redtxt)')+'">'+(up?'▲ +':'▼ ')+(isEur?eur(Math.round(diff)):(Math.round(diff*10)/10))+'</div>';
+}
+function perfOpen(z){EX.zone=z;EX.etats=[];EX.devis='all';EX.dstat='';goPage('extract',document.getElementById('ni-extract'));}
+function rPerf(){
+  var zs=ZONES.filter(function(z){return(D.clients||[]).some(function(c){return c.zone===z;})||(D.interventions||[]).concat(D.historique||[]).some(function(i){return interZone(i)===z;});});
+  var data=zs.map(function(z){return{z:z,c:perfStats(z,PERF_P,false),p:perfStats(z,PERF_P,true)};});
+  var tot={ca:0,devise:0,nouv:0,clos:0,ouvertes:0,retards:0,attente:0};
+  data.forEach(function(d){['ca','devise','nouv','clos','ouvertes','retards','attente'].forEach(function(k){tot[k]+=d.c[k]||0;});});
+  var maxCA=Math.max.apply(null,[1].concat(data.map(function(d){return d.c.ca;})));
+  var lab={month:'Ce mois',quarter:'Ce trimestre',year:'Cette année',all:'Tout'};
+  var tabs='<div class="period-tabs">'+['month','quarter','year','all'].map(function(x){return'<div class="ptab'+(PERF_P===x?' on':'')+'" onclick="PERF_P=\''+x+'\';draw(\'agences\',\'\')">'+lab[x]+'</div>';}).join('')+'</div>';
+  var cmp=PERF_P!=='all';
+  var rows=data.map(function(d){
+    var c=d.c,p=d.p;
+    return'<tr><td data-label="Agence"><a style="cursor:pointer;color:var(--blue);font-weight:700" onclick="perfOpen(\''+escH(d.z)+'\')" title="Voir le détail (extraction)">'+zBadge(d.z)+'</a></td>'+
+      '<td style="text-align:right"><b>'+eur(c.ca)+'</b>'+(cmp?perfDelta(c.ca,p.ca,false,true):'')+'</td>'+
+      '<td style="text-align:right">'+eur(c.devise)+(cmp?perfDelta(c.devise,p.devise,false,true):'')+'</td>'+
+      '<td style="text-align:right">'+c.nouv+(cmp?perfDelta(c.nouv,p.nouv,false):'')+'</td>'+
+      '<td style="text-align:right">'+c.clos+(cmp?perfDelta(c.clos,p.clos,false):'')+'</td>'+
+      '<td style="text-align:right">'+c.ouvertes+'</td>'+
+      '<td style="text-align:right;color:'+(c.retards?'var(--redtxt)':'inherit')+';font-weight:'+(c.retards?'700':'400')+'">'+c.retards+(c.ouvertes?' <span style="font-size:10px;color:var(--txt3)">('+Math.round(c.retards/c.ouvertes*100)+'%)</span>':'')+'</td>'+
+      '<td style="text-align:right">'+c.attente+'</td>'+
+      '<td style="text-align:right">'+(c.delai===null?'—':c.delai+' j')+(cmp?perfDelta(c.delai,p.delai,true):'')+'</td></tr>';
+  }).join('');
+  var totRow='<tr style="font-weight:800;background:var(--bg2)"><td data-label="Agence">TOTAL</td><td style="text-align:right">'+eur(tot.ca)+'</td><td style="text-align:right">'+eur(tot.devise)+'</td><td style="text-align:right">'+tot.nouv+'</td><td style="text-align:right">'+tot.clos+'</td><td style="text-align:right">'+tot.ouvertes+'</td><td style="text-align:right">'+tot.retards+'</td><td style="text-align:right">'+tot.attente+'</td><td></td></tr>';
+  var bars=data.slice().sort(function(a,b){return b.c.ca-a.c.ca;}).map(function(d){
+    return'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="width:120px;font-size:11px;font-weight:600">'+escH(zShort(d.z))+'</div><div style="flex:1;background:var(--bg2);border-radius:4px;height:16px"><div style="width:'+Math.round(d.c.ca/maxCA*100)+'%;background:'+zColor(d.z)+';height:100%;border-radius:4px;min-width:'+(d.c.ca?3:0)+'px"></div></div><div style="width:90px;text-align:right;font-size:11px;font-weight:700">'+eur(d.c.ca)+'</div></div>';
+  }).join('');
+  var seuil=data.filter(function(d){return d.c.ouvertes>=3&&d.c.retards/d.c.ouvertes>=0.5;}).map(function(d){return zShort(d.z);});
+  var alerte=seuil.length?'<div class="card" style="padding:12px;margin-bottom:12px;border-left:3px solid var(--red,#dc2626)"><b>À surveiller :</b> plus de la moitié des interventions ouvertes sont en retard à '+seuil.map(escH).join(', ')+'.</div>':'';
+  return tabs+alerte+
+    '<div class="card" style="padding:14px;margin-bottom:12px"><div class="chart-title">CA accepté par agence <span style="font-weight:500;color:var(--txt3);font-size:10px">— '+lab[PERF_P]+' (interventions clôturées, devis acceptés)</span></div>'+(bars||'<div style="color:var(--txt3)">Aucune donnée</div>')+'</div>'+
+    '<div class="card"><div class="tw"><table class="tbl"><thead><tr><th>Agence</th><th style="text-align:right">CA accepté</th><th style="text-align:right">CA devisé</th><th style="text-align:right">Nouvelles</th><th style="text-align:right">Clôturées</th><th style="text-align:right">Ouvertes</th><th style="text-align:right">En retard</th><th style="text-align:right">Devis en attente</th><th style="text-align:right">Délai moyen</th></tr></thead><tbody>'+rows+totRow+'</tbody></table></div></div>'+
+    '<div style="font-size:11px;color:var(--txt3);margin-top:10px;line-height:1.5">Les flèches comparent à la période précédente (vert = amélioration, rouge = dégradation). « Ouvertes », « En retard » et « Devis en attente » sont l\'état actuel, sans comparaison. CA devisé = devis non refusés des interventions créées sur la période. Délai moyen = début → clôture des interventions terminées sur la période. Cliquer sur une agence ouvre l\'extraction filtrée.</div>';
 }
 
 function rMois(f){
