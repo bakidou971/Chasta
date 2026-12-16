@@ -2006,8 +2006,14 @@ function rDevis(){
   var inR=function(i){var d=dvRefDate(i);return DVP.p==='all'||(d>=a&&d<=b);};
   var base=all.filter(okZ);
   var withDv=base.filter(function(i){return dvHas(i)&&i.statut!=='Annulé'||(dvHas(i)&&i.devis.statut==='Accepté');}).filter(inR);
-  var accep=withDv.filter(function(i){return i.devis.statut==='Accepté';});
-  var refus=withDv.filter(function(i){return i.devis.statut==='Refusé';});
+  /* Refusé = devis refusé. Accepté = devis accepté OU matériel clôturé (terminé) sur la période, même sans montant saisi */
+  var inC=function(i){var d=String(i.date_cloture||dvRefDate(i)||'').slice(0,10);return DVP.p==='all'||(d>=a&&d<=b);};
+  var refus=base.filter(function(i){return i.devis&&i.devis.statut==='Refusé'&&inR(i);});
+  var accep=base.filter(function(i){
+    if(i.devis&&i.devis.statut==='Refusé')return false;
+    if(i.statut==='Terminé')return inC(i);
+    return !!(i.devis&&i.devis.statut==='Accepté'&&inR(i));
+  });
   var wait=act.filter(okZ).filter(function(i){return dvHas(i)&&(i.devis.statut==='En attente'||i.devis.statut==='Envoyé')&&i.statut!=='Annulé';});
   var aFaire=act.filter(okZ).filter(function(i){return !dvHas(i)&&i.statut!=='Terminé'&&i.statut!=='Annulé';});
   var sum=function(l){return l.reduce(function(s,i){return s+dvAmt(i);},0);};
