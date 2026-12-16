@@ -2022,28 +2022,35 @@ function rDevis(){
   var tabs='<div class="period-tabs">'+['month','quarter','year','all'].map(function(x){return'<div class="ptab'+(DVP.p===x?' on':'')+'" onclick="DVP.p=\''+x+'\';draw(\'devis\',\'\')">'+lab[x]+'</div>';}).join('')+'</div>';
   var zs=ZONES.filter(function(z){return all.some(function(i){return interZone(i)===z;});});
   var chips='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"><span class="zchip'+(!DVP.z?' on':'')+'" onclick="DVP.z=\'\';draw(\'devis\',\'\')">Toutes zones</span>'+zs.map(function(z){return'<span class="zchip'+(DVP.z===z?' on':'')+'" onclick="DVP.z=\''+escH(z)+'\';draw(\'devis\',\'\')"><span class="zdot" style="background:'+zColor(z)+'"></span>'+escH(zShort(z))+'</span>';}).join('')+'</div>';
-  var kp=function(l,v,s,c){return'<div class="kp" style="border-left-color:'+c+'"><div class="kp-l">'+l+'</div><div class="kp-v">'+v+'</div><div class="kp-s">'+(s||'&nbsp;')+'</div></div>';};
-  var kpis='<div class="kg" style="grid-template-columns:repeat(4,1fr)">'+
-    kp('À réaliser',aFaire.length,'interventions sans devis','#d97706')+
-    kp('En attente de réponse',wait.length,eur(sum(wait))+' TTC','#2563eb')+
-    kp('Acceptés',accep.length,eur(sum(accep))+' TTC','#16a34a')+
-    kp('Refusés',refus.length,eur(sum(refus))+' perdus','#dc2626')+
-  '</div><div class="kg" style="grid-template-columns:repeat(4,1fr)">'+
-    kp('Taux d\'acceptation',taux===null?'—':taux+' %',traites+' devis traités','#7c3aed')+
-    kp('Délai moyen de validation',delai===null?'—':delai+' j','envoi → réponse','#0891b2')+
-    kp('Relances',relances,'sur la période','#ea580c')+
-    kp('Montant devisé',eur(sum(withDv)),withDv.length+' devis','#1e40af')+
+  if(!DVP.view)DVP.view='wait';
+  var kp=function(k,l,v,s,c){var on=DVP.view===k;return'<div class="kp" onclick="DVP.view=\''+k+'\';draw(\'devis\',\'\')" style="cursor:pointer;border-left-color:'+c+(on?';outline:2px solid '+c+';outline-offset:-1px;background:var(--bg2)':'')+'" title="Cliquer pour voir la liste"><div class="kp-l">'+l+'</div><div class="kp-v">'+v+'</div><div class="kp-s">'+(s||'&nbsp;')+'</div></div>';};
+  var kpis='<div class="kg" style="grid-template-columns:repeat(3,1fr)">'+
+    kp('afaire','À réaliser',aFaire.length,'interventions sans devis','#d97706')+
+    kp('wait','En attente de réponse',wait.length,eur(sum(wait))+' TTC','#2563eb')+
+    kp('accep','Acceptés',accep.length,eur(sum(accep))+' TTC','#16a34a')+
+    kp('refus','Refusés',refus.length,eur(sum(refus))+' perdus','#dc2626')+
+    kp('taux','Taux d\'acceptation',taux===null?'—':taux+' %',traites+' devis traités','#7c3aed')+
+    kp('montant','Montant devisé',eur(sum(withDv)),withDv.length+' devis','#1e40af')+
   '</div>';
-  wait.sort(function(x,y){return dvAge(y)-dvAge(x);});
-  var rows=wait.map(function(i){
-    var d=i.devis,age=dvAge(i),col=age>=15?'var(--redtxt)':age>=7?'var(--ambertxt)':'var(--txt)';
+  var views={
+    afaire:{t:'Interventions sans devis',l:aFaire},
+    wait:{t:'Devis en attente de réponse',l:wait.slice().sort(function(x,y){return dvAge(y)-dvAge(x);}),note:'les plus anciens d\'abord — orange à 7 jours, rouge à 15 jours sans nouvelles'},
+    accep:{t:'Devis acceptés',l:accep},
+    refus:{t:'Devis refusés',l:refus},
+    taux:{t:'Devis traités (acceptés et refusés)',l:accep.concat(refus)},
+    montant:{t:'Tous les devis de la période',l:withDv}
+  };
+  var V=views[DVP.view]||views.wait,isWait=DVP.view==='wait';
+  var rows=V.l.map(function(i){
+    var d=i.devis||{},age=dvAge(i),col=age>=15?'var(--redtxt)':age>=7?'var(--ambertxt)':'var(--txt)';
+    var dt=d.date_validation||d.date_envoi||d.date_devis;
     return'<tr><td style="font-family:monospace;font-size:11px">INT-'+String(i.id).padStart(4,'0')+'</td><td>'+(interZone(i)?zBadge(interZone(i)):'—')+'</td><td>'+escH(i.client||'')+'</td><td style="font-weight:600">'+escH(i.article||'')+'</td>'+
-      '<td style="text-align:right">'+eur(dvAmt(i))+'</td><td>'+escH(d.statut)+'</td><td>'+(d.date_envoi?fmtDate(d.date_envoi):(d.date_devis?fmtDate(d.date_devis):'—'))+'</td>'+
-      '<td style="font-weight:700;color:'+col+'">'+age+' j</td><td>'+(Number(d.nb_relances)||0)+'</td>'+
-      '<td style="white-space:nowrap"><button class="bs" onclick="dvAct('+i.id+',\'relance\')">Relancer</button> <button class="bg-btn" onclick="dvAct('+i.id+',\'accept\')">Accepté</button> <button class="bd" onclick="dvAct('+i.id+',\'refus\')">Refusé</button> <button class="bs" onclick="viewInter('+i.id+')">Ouvrir</button></td></tr>';
+      '<td style="text-align:right">'+(dvHas(i)?eur(dvAmt(i)):'—')+'</td><td>'+escH(DVP.view==='afaire'?(i.statut||''):(d.statut||''))+'</td><td>'+(dt&&DVP.view!=='afaire'?fmtDate(dt):'—')+'</td>'+
+      '<td style="font-weight:700;color:'+col+'">'+(isWait?age+' j':'—')+'</td>'+
+      '<td style="white-space:nowrap">'+(isWait?'<button class="bs" onclick="dvAct('+i.id+',\'relance\')">Relancer</button> <button class="bg-btn" onclick="dvAct('+i.id+',\'accept\')">Accepté</button> <button class="bd" onclick="dvAct('+i.id+',\'refus\')">Refusé</button> ':'')+'<button class="bs" onclick="viewInter('+i.id+')">Ouvrir</button></td></tr>';
   }).join('');
   return tabs+chips+kpis+
-    '<div class="card"><div class="ch"><span class="ct2">Devis en attente de réponse ('+wait.length+')</span><span class="cc">les plus anciens d\'abord — orange à 7 jours, rouge à 15 jours sans nouvelles</span></div><div class="tw"><table class="tbl"><thead><tr><th>ID</th><th>Zone</th><th>Client</th><th>Matériel</th><th style="text-align:right">Montant TTC</th><th>Statut</th><th>Envoyé le</th><th>Sans réponse</th><th>Relances</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--txt3)">Aucun devis en attente</td></tr>')+'</tbody></table></div></div>'+
+    '<div class="card"><div class="ch"><span class="ct2">'+V.t+' ('+V.l.length+')</span><span class="cc">'+(V.note||'')+'</span></div><div class="tw"><table class="tbl"><thead><tr><th>ID</th><th>Zone</th><th>Client</th><th>Matériel</th><th style="text-align:right">Montant TTC</th><th>'+(DVP.view==='afaire'?'Statut interv.':'Statut devis')+'</th><th>Date</th><th>Sans réponse</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--txt3)">Aucun élément</td></tr>')+'</tbody></table></div></div>'+
     '<div class="card" style="padding:14px"><div class="chart-title">Motifs de refus <span style="font-weight:500;color:var(--txt3);font-size:10px">— '+lab[DVP.p]+'</span></div><div style="font-size:12px;line-height:1.7">'+(mlist||'<span style="color:var(--txt3)">Aucun refus sur la période</span>')+'</div></div>';
 }
 
