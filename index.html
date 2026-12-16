@@ -1677,6 +1677,10 @@ function dedupeAll(){
   D.interventions=(D.interventions||[]).filter(function(i){
     if(seen[i.id]){rm('interventions',i.id);return false;}  /* déjà clôturée : l'historique prévaut */
     if(sa[i.id]){return false;}sa[i.id]=1;return true;});
+  /* interventions déjà clôturées/annulées restées dans la liste active : on les range dans l'historique */
+  var _mv=D.interventions.filter(function(i){return i.statut==='Terminé'||i.statut==='Annulé';});
+  _mv.forEach(function(i){i.date_cloture=i.date_cloture||todayStr();if(!D.historique.find(function(x){return x.id===i.id;})){D.historique.unshift(i);seen[i.id]=1;n++;}rm('interventions',i.id);});
+  D.interventions=D.interventions.filter(function(i){return i.statut!=='Terminé'&&i.statut!=='Annulé';});
   /* doublons d'import Excel (réimport sur un autre appareil) */
   var sig={};
   function sg(i){return[i.client,i.article,i.serie,i.date_debut,i.description].join('|').toLowerCase();}
@@ -1688,7 +1692,7 @@ function dedupeAll(){
   /* matériels identiques */
   var sm={};
   D.materiels=(D.materiels||[]).slice().sort(function(a,b){return a.id-b.id;}).filter(function(m){
-    var k=[m.article,m.serie,m.client].join('|').toLowerCase();if(sm[k]){rm('materiels',m.id);return false;}sm[k]=1;return true;});
+    if(!m.serie||/^sans/i.test(String(m.serie).trim()))return true;var k=[m.article,m.serie,m.client].join('|').toLowerCase();if(sm[k]){rm('materiels',m.id);return false;}sm[k]=1;return true;});
   /* clients identiques */
   var sc={};
   D.clients=(D.clients||[]).slice().sort(function(a,b){return a.id-b.id;}).filter(function(c){
