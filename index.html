@@ -736,7 +736,7 @@ function load(){
   }
   if(D.interventions){
     var mv=D.interventions.filter(function(i){return i.statut==='Terminé'||i.statut==='Annulé';});
-    if(mv.length){mv.forEach(function(i){if(!D.historique.find(function(h){return h.id===i.id;}))D.historique.push(i);});D.interventions=D.interventions.filter(function(i){return i.statut!=='Terminé'&&i.statut!=='Annulé';});}
+    if(mv.length){mv.forEach(function(i){if(!D.historique.find(function(h){return h.id===i.id;}))D.historique.push(i);supaDelete('interventions',i.id);});D.interventions=D.interventions.filter(function(i){return i.statut!=='Terminé'&&i.statut!=='Annulé';});}
   }
   /* Sauvegarder localement d'abord puis charger depuis Supabase */
   runCleanupTechs().then(function(){return runDeleteInts();}).then(function(){return runExcelImportNeuilly();}).then(function(){
@@ -1415,7 +1415,7 @@ function cloreInter(id){
   i.statut='Terminé';i.date_cloture=todayStr();
   logAction('inter_close','Intervention clôturée',escH(i.article)+(i.serie?' ('+i.serie+')':''));
   syncMatStatut();
-  D.historique.unshift(i);D.interventions.splice(idx,1);
+  D.historique.unshift(i);D.interventions.splice(idx,1);supaDelete('interventions',i.id);
   /* Vérifier si d'autres interventions attendent ces pièces */
   checkAllPiecesStatut();
   save();draw(PAGE,LS);
@@ -1643,6 +1643,7 @@ async function supaUpsert(table,rows){
       }
       return o;
     });
+    var _seen={};clean=clean.filter(function(o){if(_seen[o.id])return false;_seen[o.id]=1;return true;});
     var r=await supa.from(table).upsert(clean,{onConflict:'id'});
     /* Colonne absente côté Supabase (ex. zone) : on la retire et on réessaie, pour que le reste soit quand même synchronisé */
     var tries=0;
@@ -1667,6 +1668,34 @@ async function supaDelete(table,id){
   }catch(e){}
 }
 
+var PENDING_DEL=[];
+function dedupeAll(){
+  var n=0;function rm(t,id){PENDING_DEL.push([t,id]);n++;}
+  var seen={};
+  D.historique=(D.historique||[]).filter(function(i){if(seen[i.id]){return false;}seen[i.id]=1;return true;});
+  var sa={};
+  D.interventions=(D.interventions||[]).filter(function(i){
+    if(seen[i.id]){rm('interventions',i.id);return false;}  /* déjà clôturée : l'historique prévaut */
+    if(sa[i.id]){return false;}sa[i.id]=1;return true;});
+  /* doublons d'import Excel (réimport sur un autre appareil) */
+  var sig={};
+  function sg(i){return[i.client,i.article,i.serie,i.date_debut,i.description].join('|').toLowerCase();}
+  (D.historique||[]).forEach(function(i){if(/^Import Excel/.test(i.description||''))sig[sg(i)]=1;});
+  D.interventions=D.interventions.filter(function(i){
+    if(!/^Import Excel/.test(i.description||''))return true;
+    var k=sg(i);if(sig[k]){rm('interventions',i.id);return false;}sig[k]=1;return true;});
+  D.historique=D.historique.filter(function(i){return true;});
+  /* matériels identiques */
+  var sm={};
+  D.materiels=(D.materiels||[]).slice().sort(function(a,b){return a.id-b.id;}).filter(function(m){
+    var k=[m.article,m.serie,m.client].join('|').toLowerCase();if(sm[k]){rm('materiels',m.id);return false;}sm[k]=1;return true;});
+  /* clients identiques */
+  var sc={};
+  D.clients=(D.clients||[]).slice().sort(function(a,b){return a.id-b.id;}).filter(function(c){
+    var k=String(c.nom||'').trim().toLowerCase();if(!k)return true;if(sc[k]){rm('clients',c.id);return false;}sc[k]=1;return true;});
+  return n;
+}
+function flushPendingDel(){var l=PENDING_DEL.splice(0);l.forEach(function(x){supaDelete(x[0],x[1]);});}
 var SYNCING=false;
 /* Recharge les données partagées (Supabase) — appelé après connexion et via le bouton de synchronisation */
 async function syncFromCloud(manual){
@@ -1708,6 +1737,7 @@ async function loadFromSupa(){
       D.techniciens   = mergeById(results[3], D.techniciens);
       D.stock         = mergeById(results[4], D.stock);
       D.materiels     = mergeById(results[6], D.materiels);
+      dedupeAll();flushPendingDel();
       D.users         = results[5].length ? results[5] : D.users;
       saveLocal();
       saveToSupa().catch(function(){});
@@ -3254,7 +3284,7 @@ function saveModal(){
     if((o.statut==='Terminé'||o.statut==='Annulé')&&dvSettled){
       o.date_cloture=o.date_cloture||todayStr();
       if(!D.historique.find(function(h){return h.id===o.id;}))D.historique.unshift(o);
-      D.interventions=D.interventions.filter(function(x){return x.id!==o.id;});
+      D.interventions=D.interventions.filter(function(x){return x.id!==o.id;});supaDelete('interventions',o.id);
     }
   }else if(MODE==='mat'){
     var dmat=EID?D.materiels.find(function(x){return x.id===EID;}):{}; var o={id:EID||(nextId('mat')),article:gv('fart'),serie:gv('fserie'),client:gv('fcli'),marque:gv('fmarq'),technicien:gv('ftech'),statut:(dmat&&dmat.statut)||'',localisation:gv('floc')};
